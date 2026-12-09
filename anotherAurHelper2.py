@@ -106,6 +106,13 @@ class ArchPkgVersion:
                 self.versions.append(tuple(subversion))
         self.versions = tuple(self.versions)
 
+    def clone(self):
+        cloned = ArchPkgVersion("")
+        cloned.versions = self.versions
+        cloned.pkgrel = self.pkgrel
+        cloned.epoch = self.epoch
+        return cloned
+
     def compare_with(self, other_self: "ArchPkgVersion"):
         """Returns -1 if self is less than other_self, 0 if they are equal, and
         1 if self is greater than other_self."""
@@ -1483,9 +1490,13 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
     clones_dir = pathlib.PosixPath(shared_state["toml"]["clones_dir"])
     clone_dir = clones_dir / name
     SRCINFO_path = clone_dir / ".SRCINFO"
+    shared_state["to_build_ver"][name] = dict()
+    shared_state["to_build_ver"][name]["to"] = "Latest"
+    shared_state["to_build_ver"][name]["from"] = "None"
     if saved_pkgver is None:
         log_print(f"{name} has not been built; should be built")
         return 0
+    shared_state["to_build_ver"][name]["from"] = str(saved_pkgver)
     if shared_state["toml"]["build_in_tmpfs"]:
         dest_dir = f"/tmp/{name}"
     else:
@@ -1553,6 +1564,12 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
             SRCINFO_ver = ArchPkgVersion(SRCINFO_pkgver + "-" + SRCINFO_pkgrel)
         if SRCINFO_ver is None:
             return 2
+        if SRCINFO_ver.versions == saved_pkgver.versions:
+            new_ver = SRCINFO_ver.clone()
+            new_ver.pkgrel = saved_pkgver.pkgrel + 1
+            shared_state["to_build_ver"][name]["to"] = str(new_ver)
+        else:
+            shared_state["to_build_ver"][name]["to"] = str(SRCINFO_ver)
         log_print(
             f"{name}: SRCINFO: {str(SRCINFO_ver)}, saved: {str(saved_pkgver)}"
         )
@@ -1561,8 +1578,20 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
         else:
             return 1
     elif name in shared_state["cached_PKGBUILD_ver"]:
+        if (
+            shared_state["cached_PKGBUILD_ver"][name].versions
+            == saved_pkgver.versions
+        ):
+            new_ver = shared_state["cached_PKGBUILD_ver"][name].clone()
+            new_ver.pkgrel = saved_pkgver.pkgrel + 1
+            shared_state["to_build_ver"][name]["to"] = str(new_ver)
+        else:
+            shared_state["to_build_ver"][name]["to"] = str(
+                shared_state["cached_PKGBUILD_ver"][name]
+            )
+
         log_print(
-            f"{name}: PKGBUILD: {shared_state["cached_PKGBUILD_ver"][name]}, saved {saved_pkgver}"
+            f"{name}: PKGBUILD: {shared_state["cached_PKGBUILD_ver"][name]}, saved: {saved_pkgver}"
         )
         if shared_state["cached_PKGBUILD_ver"][name] > saved_pkgver:
             return 0
@@ -1703,6 +1732,12 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
             log_print("ERROR: Failed to verify if entry should be built!")
             log_print(repr(sys.exception()))
             return 2
+        if PKGBUILD_ver.versions == saved_pkgver.versions:
+            new_ver = PKGBUILD_ver.clone()
+            new_ver.pkgrel = saved_pkgver.pkgrel + 1
+            shared_state["to_build_ver"][name]["to"] = str(new_ver)
+        else:
+            shared_state["to_build_ver"][name]["to"] = str(PKGBUILD_ver)
         log_print(
             f"{name}: PKGBUILD: {str(PKGBUILD_ver)}, saved: {str(saved_pkgver)}"
         )
@@ -2014,9 +2049,30 @@ def print_pkg_status(shared_state: dict):
                 log_print(f"  {entry["name"]}")
     if "pending_pkgs" in shared_state:
         log_print("Pending Pkgs:")
+
+        max_width = 1
         for entry in shared_state["toml"]["entry"]:
             if entry["name"] in shared_state["pending_pkgs"]:
-                log_print(f"  {entry["name"]}")
+                width = len(entry["name"])
+                if width > max_width:
+                    max_width = width
+
+        for entry in shared_state["toml"]["entry"]:
+            if entry["name"] in shared_state["pending_pkgs"]:
+                if entry["name"] in shared_state["to_build_ver"]:
+                    name = entry["name"]
+
+                    log_print(f"  {name}", end=" ")
+
+                    output_width = max_width - len(name)
+                    log_print(" " * output_width, end="", no_time=True)
+
+                    log_print(
+                        f'{shared_state["to_build_ver"][name]["from"]} -> {shared_state["to_build_ver"][name]["to"]}',
+                        no_time=True,
+                    )
+                else:
+                    log_print(f"  {entry["name"]}")
     if "failed_pkgs" in shared_state:
         log_print("Failed Pkgs:")
         for entry in shared_state["toml"]["entry"]:
@@ -2374,6 +2430,7 @@ def main():
     log_print("Begin checking each package...")
     shared_state["skipped"] = set()
     shared_state["confirmed"] = set()
+    shared_state["to_build_ver"] = dict()
     idx = 0
     while idx < len(toml_d["entry"]):
         entry = toml_d["entry"][idx]
@@ -2549,11 +2606,33 @@ def main():
         entry = toml_d["entry"][idx]
         if entry["name"] in shared_state["skipped"]:
             log_print(f'  {entry["name"]}')
+
     log_print("List of not skipped:")
+
+    to_build_width = 1
     for idx in range(len(toml_d["entry"])):
         entry = toml_d["entry"][idx]
         if entry["name"] in shared_state["confirmed"]:
-            log_print(f'  {entry["name"]}')
+            width = len(entry["name"])
+            if width > to_build_width:
+                to_build_width = width
+
+    for idx in range(len(toml_d["entry"])):
+        entry = toml_d["entry"][idx]
+        if entry["name"] in shared_state["confirmed"]:
+            log_print(f'  {entry["name"]}', end=" ")
+
+            output_width = to_build_width - len(entry["name"])
+            log_print(" " * output_width, end="", no_time=True)
+
+            if entry["name"] in shared_state["to_build_ver"]:
+                name = entry["name"]
+                log_print(
+                    f'{shared_state["to_build_ver"][name]["from"]} -> {shared_state["to_build_ver"][name]["to"]}',
+                    no_time=True,
+                )
+            else:
+                log_print("")
     if len(shared_state["confirmed"]) == 0:
         log_print("\nNothing to build, stopping.\n")
         return
