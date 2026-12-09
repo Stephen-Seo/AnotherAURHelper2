@@ -2080,9 +2080,30 @@ def print_pkg_status(shared_state: dict):
                 log_print(f"  {entry["name"]}")
     if "built_pkgs" in shared_state:
         log_print("Built Pkgs:")
+
+        max_width = 1
         for entry in shared_state["toml"]["entry"]:
             if entry["name"] in shared_state["built_pkgs"]:
-                log_print(f"  {entry["name"]}")
+                width = len(entry["name"])
+                if width > max_width:
+                    max_width = width
+
+        for entry in shared_state["toml"]["entry"]:
+            if entry["name"] in shared_state["built_pkgs"]:
+                if entry["name"] in shared_state["to_build_ver"]:
+                    name = entry["name"]
+
+                    log_print(f"  {name}", end=" ")
+
+                    output_width = max_width - len(name)
+                    log_print(" " * output_width, end="", no_time=True)
+
+                    log_print(
+                        f'{shared_state["to_build_ver"][name]["from"]} -> {shared_state["to_build_ver"][name]["to"]}',
+                        no_time=True,
+                    )
+                else:
+                    log_print(f"  {entry["name"]}")
 
 
 def handle_signal(sig, other):
