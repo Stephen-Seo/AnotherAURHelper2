@@ -1565,7 +1565,10 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
             SRCINFO_ver = ArchPkgVersion(SRCINFO_pkgver + "-" + SRCINFO_pkgrel)
         if SRCINFO_ver is None:
             return 2
-        if SRCINFO_ver == saved_pkgver:
+        if (
+            SRCINFO_ver.epoch == saved_pkgver.epoch
+            and SRCINFO_ver.versions == saved_pkgver.versions
+        ):
             new_ver = SRCINFO_ver.clone()
             new_ver.pkgrel = saved_pkgver.pkgrel + 1
             shared_state["to_build_ver"][name]["to"] = str(new_ver)
@@ -1579,7 +1582,12 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
         else:
             return 1
     elif name in shared_state["cached_PKGBUILD_ver"]:
-        if shared_state["cached_PKGBUILD_ver"][name] == saved_pkgver:
+        if (
+            shared_state["cached_PKGBUILD_ver"][name].epoch
+            == saved_pkgver.epoch
+            and shared_state["cached_PKGBUILD_ver"][name].versions
+            == saved_pkgver.versions
+        ):
             new_ver = shared_state["cached_PKGBUILD_ver"][name].clone()
             new_ver.pkgrel = saved_pkgver.pkgrel + 1
             shared_state["to_build_ver"][name]["to"] = str(new_ver)
@@ -1730,7 +1738,10 @@ def verify_to_build(entry: dict, shared_state: dict) -> int:
             log_print("ERROR: Failed to verify if entry should be built!")
             log_print(repr(sys.exception()))
             return 2
-        if PKGBUILD_ver == saved_pkgver:
+        if (
+            PKGBUILD_ver.epoch == saved_pkgver.epoch
+            and PKGBUILD_ver.versions == saved_pkgver.versions
+        ):
             new_ver = PKGBUILD_ver.clone()
             new_ver.pkgrel = saved_pkgver.pkgrel + 1
             shared_state["to_build_ver"][name]["to"] = str(new_ver)
